@@ -50,7 +50,8 @@ scripts/
   tracking/
     box_tag_tracker.py              camera pose relative to AprilTag box (calib / track / play)
 
-assets/          probe.stl, probe.blend (+ .blend1 Blender backup), box_with_tags.xacro
+assets/          probe.stl, probe.blend (+ .blend1 Blender backup), erc_probe.glb (textured probe),
+                 gripper_claw.stl, box_with_tags.xacro
 data/
   calibration/   oak_calibration(.eeprom).json, rectification_maps.npz, checkerboard_pose.json, images/
   oak_recordings/<date>/photos|videos   recordings (+ *_pose.csv/npz tracking results)
