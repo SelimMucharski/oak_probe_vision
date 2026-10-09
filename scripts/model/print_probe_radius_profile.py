@@ -3,7 +3,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-m = trimesh.load(ROOT / "assets/probe.stl")
+m = trimesh.load(ROOT / "assets/erc_probe.glb", force="mesh")
+m.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, [1, 0, 0]))
 v = m.vertices
 z = np.round(v[:, 2] * 1000, 2)
 r = np.hypot(v[:, 0], v[:, 1]) * 1000

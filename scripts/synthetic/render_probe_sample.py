@@ -10,7 +10,7 @@ W, H = 1280, 800
 K = np.array([[904.936, 0, 625.816], [0, 904.936, 398.922], [0, 0, 1]])
 bproc.camera.set_intrinsics_from_K_matrix(K, W, H, clip_start=0.01, clip_end=5)
 
-probe = bproc.loader.load_obj(str(ROOT / "assets/probe.stl"))[0]
+probe = bproc.loader.load_obj(str(ROOT / "assets/erc_probe.glb"))[0]
 probe.set_name("probe")
 probe.set_cp("category_id", 1)
 probe.set_cp("bop_dataset_name", "probe")

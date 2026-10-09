@@ -28,7 +28,7 @@ print("Uzywane urzadzenia:", [d.name for d in prefs.devices if d.use])
 K = np.array([[904.936, 0, 625.816], [0, 904.936, 398.922], [0, 0, 1]])
 bproc.camera.set_intrinsics_from_K_matrix(K, 1280, 800, clip_start=0.01, clip_end=10)
 
-probe = bproc.loader.load_obj(str(ROOT / "assets/probe.stl"))[0]
+probe = bproc.loader.load_obj(str(ROOT / "assets/erc_probe.glb"))[0]
 probe.set_name("kolek")
 probe.set_cp("category_id", 1)
 probe.set_cp("bop_dataset_name", "kolek")
