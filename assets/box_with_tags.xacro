@@ -1,0 +1,70 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="tagged_box">
+
+  <xacro:property name="box_size_x" value="0.116"/>
+  <xacro:property name="box_size_y" value="0.127"/>
+  <xacro:property name="box_size_z" value="0.086"/>
+
+  <xacro:property name="tag_visual_size" value="0.057"/>
+
+  <xacro:property name="hx" value="${box_size_x / 2.0}"/>
+  <xacro:property name="hy" value="${box_size_y / 2.0}"/>
+  <xacro:property name="hz" value="${box_size_z / 2.0}"/>
+
+  <xacro:macro name="box_tag" params="tag_id frame_name xyz rpy">
+    <link name="${frame_name}"/>
+
+    <joint name="box_link_to_${frame_name}" type="fixed">
+      <parent link="box_link"/>
+      <child link="${frame_name}"/>
+      <origin xyz="${xyz}" rpy="${rpy}"/>
+    </joint>
+
+    <gazebo reference="${frame_name}"/>
+    <link name="${frame_name}_visual">
+      <visual>
+        <geometry>
+          <box size="${tag_visual_size} ${tag_visual_size} 0.001"/>
+        </geometry>
+        <material name="tag_material_${tag_id}">
+          <color rgba="0.1 0.6 0.9 1.0"/>
+        </material>
+      </visual>
+    </link>
+    <joint name="${frame_name}_to_visual" type="fixed">
+      <parent link="${frame_name}"/>
+      <child link="${frame_name}_visual"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+  </xacro:macro>
+
+  <link name="box_link">
+    <visual>
+      <geometry>
+        <box size="${box_size_x} ${box_size_y} ${box_size_z}"/>
+      </geometry>
+      <material name="box_material">
+        <color rgba="0.8 0.8 0.8 0.5"/>
+      </material>
+    </visual>
+  </link>
+
+  <xacro:box_tag tag_id="0" frame_name="box_+X"
+                 xyz="${hx} 0 0" rpy="-1.5707963 0 -1.5707963"/>
+
+  <xacro:box_tag tag_id="1" frame_name="box_+Y"
+                 xyz="0 ${hy} 0" rpy="-1.5707963 0 0"/>
+
+  <xacro:box_tag tag_id="2" frame_name="box_+Z"
+                 xyz="0 0 ${hz}" rpy="0 0 3.14159265"/>
+
+  <xacro:box_tag tag_id="3" frame_name="box_-X"
+                 xyz="${-hx} 0 0" rpy="-1.5707963 0 1.5707963"/>
+
+  <xacro:box_tag tag_id="4" frame_name="box_-Y"
+                 xyz="0 ${-hy} 0" rpy="-1.5707963 0 3.14159265"/>
+
+  <xacro:box_tag tag_id="5" frame_name="box_-Z"
+                 xyz="0 0 ${-hz}" rpy="3.14159265 0 0"/>
+
+</robot>

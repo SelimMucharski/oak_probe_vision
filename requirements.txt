@@ -1,0 +1,10 @@
+# BlenderProc scripts (scripts/synthetic/*, scripts/calibration/render_checkerboard.py)
+# run with `blenderproc run`, which uses its own Blender Python environment.
+blenderproc>=2.8
+depthai>=3.0
+opencv-contrib-python>=4.7
+numpy
+h5py
+matplotlib
+trimesh
+ultralytics

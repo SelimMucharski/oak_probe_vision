@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Tool caches
+.cache/
+
+# Blender backups
+*.blend1
+
+# Large / generated data (kept locally, not in the repo)
+data/oak_recordings/
+data/real_probe_images/
+data/renders/
+data/calibration/images/
+data/calibration/*.npz
+results/
+*.hdf5
+*.mp4
+*.log
+
+# Local reorganization history
+RENAME_LOG.tsv
