@@ -9,6 +9,10 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--scenes", type=int, default=2)
 parser.add_argument("--out", default="/mnt/dane/synth_data/kolek_test")
 parser.add_argument("--views", type=int, default=10)
+parser.add_argument("--device", choices=["auto", "gpu", "cpu"], default="auto",
+                    help="auto = GPU jesli dostepne, inaczej CPU")
+parser.add_argument("--samples", type=int, default=32,
+                    help="Maks. liczba probek Cycles (mniej = szybciej, np. 8 do testow na CPU)")
 args = parser.parse_args()
 
 N_SCENES = args.scenes
@@ -20,10 +24,16 @@ bproc.init()
 bproc.renderer.set_output_format(view_transform="Standard")
 
 import bpy
-prefs = bpy.context.preferences.addons["cycles"].preferences
-for d in prefs.devices:
-    d.use = (d.type != "CPU")
-print("Uzywane urzadzenia:", [d.name for d in prefs.devices if d.use])
+bproc.renderer.set_render_devices(use_only_cpu=(args.device == "cpu"))
+if bpy.context.scene.cycles.device == "GPU":
+    prefs = bpy.context.preferences.addons["cycles"].preferences
+    for d in prefs.devices:
+        d.use = d.use and d.type != "CPU"
+    print("Render na GPU:", [d.name for d in prefs.devices if d.use])
+elif args.device == "gpu":
+    raise SystemExit("Nie znaleziono GPU (OPTIX/CUDA/HIP) - uzyj --device cpu albo auto")
+else:
+    print("Render na CPU")
 
 K = np.array([[904.936, 0, 625.816], [0, 904.936, 398.922], [0, 0, 1]])
 bproc.camera.set_intrinsics_from_K_matrix(K, 1280, 800, clip_start=0.01, clip_end=10)
@@ -140,7 +150,7 @@ def sample_pose(obj):
     obj.set_rotation_euler(bproc.sampler.uniformSO3())
 
 bproc.renderer.enable_depth_output(activate_antialiasing=False)
-bproc.renderer.set_max_amount_of_samples(32)
+bproc.renderer.set_max_amount_of_samples(args.samples)
 bproc.renderer.set_noise_threshold(0.05)
 bproc.renderer.set_light_bounces(diffuse_bounces=2, glossy_bounces=3,
                                  transmission_bounces=0, transparent_max_bounces=4,

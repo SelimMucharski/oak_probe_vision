@@ -13,6 +13,12 @@ pip install -r requirements.txt
 Scripts resolve paths relative to the project root, so they can be run from any directory.
 BlenderProc scripts: `blenderproc run scripts/<...>.py`.
 
+Render device: `generate_probe_dataset.py --device auto` (default) uses the GPU if one is found
+(OPTIX/CUDA/HIP, GPU only) and falls back to the CPU otherwise; `--device gpu` fails without a GPU.
+Quick test on a CPU-only machine:
+`blenderproc run scripts/synthetic/generate_probe_dataset.py --device cpu --scenes 1 --views 2 --samples 8 --out /tmp/probe_test`.
+Extra arguments to `generate_probe_dataset_batches.sh` are passed to the generator.
+
 Large and generated data are not tracked in git (see `.gitignore`): recordings, real images,
 renders, `results/`, calibration images and `data/calibration/rectification_maps.npz`.
 Regenerate the maps with `python scripts/calibration/compute_rectification_maps.py`
@@ -36,7 +42,8 @@ scripts/
     hdf5_to_png.py                  render .hdf5 -> results/calibration/checkerboard_render_left.png
     compare_checkerboard_corners.py real vs rendered corner offsets
   synthetic/     synthetic dataset generation (BlenderProc)
-    generate_probe_dataset.py       main generator (BOP format, to /mnt/dane/synth_data)
+    generate_probe_dataset.py       main generator (BOP format, to /mnt/dane/synth_data),
+                                    --device auto|gpu|cpu, --samples N
     generate_probe_dataset_batches.sh runs the generator in 16 batches
     render_probe_sample.py          small probe sample -> data/renders/probe_bop/
     render_ycbv_sample.py           small YCB-V sample -> data/renders/ycbv_bop/
