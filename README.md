@@ -50,8 +50,9 @@ scripts/
   tracking/
     box_tag_tracker.py              camera pose relative to AprilTag box (calib / track / play)
 
-assets/          probe.stl, probe.blend (+ .blend1 Blender backup), erc_probe.glb (textured probe),
-                 gripper_claw.stl, box_with_tags.xacro
+assets/          probe.stl / probe.step / erc_probe.glb (textured) - probe model,
+                 probe.blend (+ .blend1 Blender backup) - test scene with the probe,
+                 gripper_claw.stl / gripper_claw.step, box_with_tags.xacro
 data/
   calibration/   oak_calibration(.eeprom).json, rectification_maps.npz, checkerboard_pose.json, images/
   oak_recordings/<date>/photos|videos   recordings (+ *_pose.csv/npz tracking results)
@@ -63,3 +64,11 @@ results/         generated visualizations and logs
 Note: the dataset/object name `kolek` is kept in BOP/YOLO data (`/mnt/dane/synth_data/...`)
 for compatibility with already generated datasets. External paths (`/mnt/dane`, `~/bop/ycbv`,
 `~/zdjecia_oak`) are unchanged.
+
+## Probe model frame
+
+All probe models (`probe.stl`, `probe.step`, `erc_probe.glb` as imported into Blender) share one frame:
+rotation axis along **Z**, origin `(0,0,0)` at the centre of the flat face of the Ø30 mm part,
+**+Z pointing out of the object**, so the body lies in z = -200...0 mm
+(Ø30 part 0...-50, Ø20 rod -50...-160, cone -160...-200, tip at z = -200).
+Keypoints used for YOLO pose: z = -200, -160, -50, 0 mm.
