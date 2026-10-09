@@ -68,7 +68,6 @@ scripts/
     box_tag_tracker.py              camera pose relative to AprilTag box (calib / track / play)
 
 assets/          erc_probe.glb - probe model (used by all BlenderProc scripts),
-                 probe.blend (+ .blend1 Blender backup) - test scene with the probe,
                  gripper_claw.stl / gripper_claw.step, box_with_tags.xacro
 data/
   calibration/   oak_calibration(.eeprom).json, rectification_maps.npz, checkerboard_pose.json, images/,
