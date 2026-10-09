@@ -41,16 +41,24 @@ scripts/
     render_checkerboard.py          (BlenderProc) renders the checkerboard -> data/renders/checkerboard/
     hdf5_to_png.py                  render .hdf5 -> results/calibration/checkerboard_render_left.png
     compare_checkerboard_corners.py real vs rendered corner offsets
+    rectify_images.py               rectify raw left_*/right_* photos (needed before evaluation)
+    fit_gripper_pose.py             fit gripper finger pose to annotated real photos
+                                    -> data/calibration/gripper_pose.json
   synthetic/     synthetic dataset generation (BlenderProc)
-    generate_probe_dataset.py       main generator (BOP format, to /mnt/dane/synth_data),
+    generate_outdoor_dataset.py     outdoor generator: gripper camera, 3D ground, distractors
+                                    (spec: docs/outdoor_dataset_spec.md), --preview for CPU tests
+    outdoor_scene.py                its helpers: procedural grass/leaves/bark/pebbles/sticks, scattering
+    download_polyhaven_assets.py    CC0 HDRIs, ground textures, 3D plants/stones -> data/polyhaven/
+    generate_probe_dataset.py       previous indoor-room generator (dataset name `kolek`),
                                     --device auto|gpu|cpu, --samples N
     generate_probe_dataset_batches.sh runs the generator in 16 batches
     render_probe_sample.py          small probe sample -> data/renders/probe_bop/
     render_ycbv_sample.py           small YCB-V sample -> data/renders/ycbv_bop/
-    isp_simulation.py               OAK-D ISP simulation (noise, sharpening, exposure)
+    isp_simulation.py               OAK-D ISP simulation (exposure, white balance, haze, noise,
+                                    denoise, sharpening)
     compare_real_vs_synthetic_colors.py  real vs synthetic colour statistics [--isp]
   dataset/       dataset conversion and visual checks
-    bop_to_yolo_pose.py             BOP -> YOLO pose (4 keypoints)
+    bop_to_yolo_pose.py             BOP -> YOLO pose (4 keypoints; below-ground -> v=0; --isp)
     annotate_real_probe_masks.py    SAM-assisted masks for real images
     visualize_*.py                  overlays -> results/
   model/         probe mesh inspection (assets/erc_probe.glb)
@@ -59,14 +67,33 @@ scripts/
 
 assets/          erc_probe.glb - probe model (used by all BlenderProc scripts),
                  probe.blend (+ .blend1 Blender backup) - test scene with the probe,
-                 gripper_claw.stl / gripper_claw.step, box_with_tags.xacro
+                 gripper_claw.stl / gripper_claw.step, box_with_tags.xacro,
+                 textures/apriltag/ (cube distractor faces)
 data/
-  calibration/   oak_calibration(.eeprom).json, rectification_maps.npz, checkerboard_pose.json, images/
+  calibration/   oak_calibration(.eeprom).json, rectification_maps.npz, checkerboard_pose.json, images/,
+                 gripper_annotations.json + gripper_pose.json (gripper fingers vs left camera)
+  polyhaven/     downloaded assets (not in git)
   oak_recordings/<date>/photos|videos   recordings (+ *_pose.csv/npz tracking results)
   real_probe_images/                    real left/right test images
   renders/       BlenderProc outputs (checkerboard, probe_bop, ycbv_bop)
 results/         generated visualizations and logs
+docs/            outdoor_dataset_spec.md
 ```
+
+## Outdoor dataset pipeline
+
+```bash
+python scripts/synthetic/download_polyhaven_assets.py            # once, ~1.2 GB -> data/polyhaven
+blenderproc run scripts/synthetic/generate_outdoor_dataset.py \
+    --scenes 50 --views 4 --out /mnt/dane/synth_data/outdoor_v1   # GPU (PC)
+python scripts/dataset/bop_to_yolo_pose.py --src /mnt/dane/synth_data/outdoor_v1/probe/train_pbr \
+    --dst /mnt/dane/synth_data/yolo_outdoor_v1 --name probe --views 4 --isp
+```
+
+Quick CPU test (laptop): add `--preview --device cpu --scenes 1 --views 2` (~1-3 min per view).
+Real test photos must be rectified first: `python scripts/calibration/rectify_images.py <dir>`.
+The gripper pose comes from `fit_gripper_pose.py` (finger outlines traced on 2 rectified
+stereo pairs in `gripper_annotations.json`, mean IoU 0.87); refit after changing the gripper.
 
 Note: the dataset/object name `kolek` is kept in BOP/YOLO data (`/mnt/dane/synth_data/...`)
 for compatibility with already generated datasets. External paths (`/mnt/dane`, `~/bop/ycbv`,
