@@ -14,6 +14,7 @@ venv/
 data/oak_recordings/
 data/real_probe_images/
 data/renders/
+data/polyhaven/
 data/calibration/images/
 data/calibration/*.npz
 results/
