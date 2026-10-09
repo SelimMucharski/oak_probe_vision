@@ -45,8 +45,10 @@ scripts/
     fit_gripper_pose.py             fit gripper finger pose to annotated real photos
                                     -> data/calibration/gripper_pose.json
   synthetic/     synthetic dataset generation (BlenderProc)
-    generate_outdoor_dataset.py     outdoor generator: gripper camera, 3D ground, distractors
-                                    (spec: docs/outdoor_dataset_spec.md), --preview for CPU tests
+    generate_outdoor_dataset.py     outdoor generator: gripper camera, 3D ground, all pick-up phases
+                                    (search, align, grasp, pull-out, lift, carry), elongated
+                                    false positives, probe-free scenes (spec: docs/outdoor_dataset_spec.md),
+                                    --preview for CPU tests
     outdoor_scene.py                its helpers: procedural grass/leaves/bark/pebbles/sticks, scattering
     download_polyhaven_assets.py    CC0 HDRIs, ground textures, 3D plants/stones -> data/polyhaven/
     generate_probe_dataset.py       previous indoor-room generator (dataset name `kolek`),
@@ -67,8 +69,7 @@ scripts/
 
 assets/          erc_probe.glb - probe model (used by all BlenderProc scripts),
                  probe.blend (+ .blend1 Blender backup) - test scene with the probe,
-                 gripper_claw.stl / gripper_claw.step, box_with_tags.xacro,
-                 textures/apriltag/ (cube distractor faces)
+                 gripper_claw.stl / gripper_claw.step, box_with_tags.xacro
 data/
   calibration/   oak_calibration(.eeprom).json, rectification_maps.npz, checkerboard_pose.json, images/,
                  gripper_annotations.json + gripper_pose.json (gripper fingers vs left camera)
@@ -90,10 +91,20 @@ python scripts/dataset/bop_to_yolo_pose.py --src /mnt/dane/synth_data/outdoor_v1
     --dst /mnt/dane/synth_data/yolo_outdoor_v1 --name probe --views 4 --isp
 ```
 
+Scene types (`--scene-type`, random by default): `ground` 55% - probe on the ground, views
+from all approach phases (search 0.45-1.2 m, align 0.12-0.45 m, grasp: fingers around the
+head of an embedded probe or along a lying one, just before and while closing);
+`held` 35% - probe in the gripper (pull-out with the tip still in the ground, lift, carry);
+`decoy` 10% - no probe, the camera aims at elongated false positives (stakes, pipes, rebar,
+bottles, markers, screwdrivers, handles...), which also appear in the other scenes.
+
 Quick CPU test (laptop): add `--preview --device cpu --scenes 1 --views 2` (~1-3 min per view).
 Real test photos must be rectified first: `python scripts/calibration/rectify_images.py <dir>`.
 The gripper pose comes from `fit_gripper_pose.py` (finger outlines traced on 2 rectified
-stereo pairs in `gripper_annotations.json`, mean IoU 0.87); refit after changing the gripper.
+stereo pairs in `gripper_annotations.json`; flat finger edge on the inside, mean IoU 0.885);
+refit after changing the gripper. Probe visibility masks (`mask_visib`, `visib_fract`) are
+recomputed from the Cycles segmentation pass, because bop_toolkit's depth test fails for
+the very close probe in the grasp / lift phases.
 
 Note: the dataset/object name `kolek` is kept in BOP/YOLO data (`/mnt/dane/synth_data/...`)
 for compatibility with already generated datasets. External paths (`/mnt/dane`, `~/bop/ycbv`,

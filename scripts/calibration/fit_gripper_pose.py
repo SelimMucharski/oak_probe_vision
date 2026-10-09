@@ -118,6 +118,10 @@ def main():
     ap.add_argument("--iters", type=int, default=150, help="Pokolenia ewolucji roznicowej")
     ap.add_argument("--workers", type=int, default=-1, help="Procesy rownolegle (-1 = wszystkie rdzenie)")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--mirror", choices=["0", "1", "auto"], default="0",
+                    help="Ktora krawedz palca jest wewnatrz chwytaka: 0 = plaska (prawdziwy chwytak), "
+                         "1 = krzywa, auto = sprawdz obie")
+    ap.add_argument("--restarts", type=int, default=3, help="Ile razy powtorzyc ewolucje (rozne ziarna)")
     ap.add_argument("--init", help="Wynik poprzedniego dopasowania (JSON): pomija ewolucje "
                                    "roznicowa i tylko doprecyzowuje od tego punktu")
     args = ap.parse_args()
@@ -129,7 +133,7 @@ def main():
     n = len(pairs)
     tris = load_finger(args.finger)
     bounds = [(-np.pi, np.pi)] * 3 + [(-0.06, 0.06), (-0.03, 0.15), (-0.06, 0.20)] \
-        + [(0.0, 0.08)] * n + [(-1.0, 1.0)] * n
+        + [(0.0, 0.08)] * n + [(-0.35, 0.35)] * n
 
     best = None
     if args.init:
@@ -144,16 +148,19 @@ def main():
                         options={"maxiter": 6000, "xtol": 1e-5, "ftol": 1e-6})
         print(f"mirror={int(mirror)}: IoU start {-cost(x0, F, data_hi, 0.5):.3f} -> Powell {-res2.fun:.3f}")
         best = (res2, mirror, F)
-    for mirror in ((False, True) if not args.init else ()):
+    mirrors = {"0": (False,), "1": (True,), "auto": (False, True)}[args.mirror]
+    for mirror in (mirrors if not args.init else ()):
         F = finger_frame(tris, mirror)
-        res = differential_evolution(cost, bounds, args=(F, data_lo, 0.25), maxiter=args.iters,
-                                     popsize=20, tol=1e-8, seed=args.seed, polish=False,
-                                     updating="deferred", workers=args.workers)
-        res2 = minimize(cost, res.x, args=(F, data_hi, 0.5), method="Powell", bounds=bounds,
-                        options={"maxiter": 4000, "xtol": 1e-5, "ftol": 1e-6})
-        print(f"mirror={int(mirror)}: IoU DE {-res.fun:.3f} -> Powell {-res2.fun:.3f}")
-        if best is None or res2.fun < best[0].fun:
-            best = (res2, mirror, F)
+        for r in range(args.restarts):
+            res = differential_evolution(cost, bounds, args=(F, data_lo, 0.25), maxiter=args.iters,
+                                         popsize=20, tol=1e-8, seed=args.seed + r, polish=False,
+                                         updating="deferred", workers=args.workers)
+            res2 = minimize(cost, res.x, args=(F, data_hi, 0.5), method="Powell", bounds=bounds,
+                            options={"maxiter": 4000, "xtol": 1e-5, "ftol": 1e-6})
+            print(f"mirror={int(mirror)} seed={args.seed + r}: IoU DE {-res.fun:.3f} -> Powell {-res2.fun:.3f}",
+                  flush=True)
+            if best is None or res2.fun < best[0].fun:
+                best = (res2, mirror, F)
     res2, mirror, F = best
     x = res2.x
 

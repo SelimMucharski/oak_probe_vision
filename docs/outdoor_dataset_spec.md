@@ -6,6 +6,16 @@
 > `assets/gripper_claw.stl`, a jego położenie względem kamery jest dopasowane do zdjęć
 > (`scripts/calibration/fit_gripper_pose.py` → `data/calibration/gripper_pose.json`).
 > Mocowanie chwytaka jest przybliżone białymi klockami w dolnych rogach kadru.
+>
+> Zmiany po przeglądzie:
+> - nogi z butami i kostka z AprilTagami trafiły do prawdziwych zdjęć przypadkiem - generator ich nie dodaje;
+> - więcej fałszywych pozytywów: paliki ze szpicem, plastikowe paliki, rury PVC, pręty zbrojeniowe,
+>   butelki, puszki, markery, śrubokręty, trzonki narzędzi, rolki tektury (część tuż obok sondy,
+>   część wbita w ziemię) oraz ~10% scen bez sondy;
+> - wszystkie fazy podnoszenia: poszukiwanie (0.45-1.2 m), naprowadzanie (0.12-0.45 m), chwyt
+>   (palce wokół głowicy wbitej sondy albo w poprzek leżącej, tuż przed i w trakcie zamykania),
+>   wyciąganie z ziemi (czubek jeszcze w ziemi -> v = 0), podnoszenie i przenoszenie w chwytaku;
+> - płaska krawędź palców jest po wewnętrznej stronie chwytaka.
 
 ## 1. Cel
 
