@@ -1,24 +1,40 @@
-import cv2, glob, json, os, numpy as np
+import argparse
+import glob
+import json
+import os
+import sys
+from pathlib import Path
+
+import cv2
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import numpy as np
 
-import sys, isp_simulation
-from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import isp_simulation
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "results/color_comparison"
 OUT.mkdir(parents=True, exist_ok=True)
-USE_ISP = "--isp" in sys.argv
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--real", default="/mnt/dane/synth_data/real_test",
+                help="Katalog z left_*.png + masks/left_*.png (annotate_real_probe_masks.py)")
+ap.add_argument("--syn", nargs="+",
+                default=["/mnt/dane/synth_data/kolek_test/kolek/train_pbr/000000"],
+                help="Jeden lub wiecej katalogow train_pbr/<chunk> (scene_gt.json, rgb/, mask_visib/)")
+ap.add_argument("--isp", action="store_true", help="Przepusc syntetyczne obrazy przez isp_simulation")
+ap.add_argument("--min-pix", type=int, default=2000,
+                help="Pomijaj obiekty widoczne w mniej niz tylu pikselach (za male/za daleko/zaslonietych)")
+args = ap.parse_args()
+
 rng = np.random.default_rng(0)
 
-REAL = "/mnt/dane/synth_data/real_test"
-SYN = "/mnt/dane/synth_data/kolek_test/kolek/train_pbr/000000"
-MIN_PIX = 2000
 
 def stats(img, mask):
     mask = cv2.erode(mask, np.ones((5, 5), np.uint8))
-    if (mask > 0).sum() < MIN_PIX:
+    if (mask > 0).sum() < args.min_pix:
         return None
     lab = cv2.cvtColor(img.astype(np.float32) / 255, cv2.COLOR_BGR2Lab)
     L, a, b = [lab[..., i][mask > 0] for i in range(3)]
@@ -28,30 +44,47 @@ def stats(img, mask):
             "hue [deg]": np.degrees(np.arctan2(b.mean(), a.mean())),
             "texture": hp[mask > 0].std()}
 
+
 real = []
-for mpath in sorted(glob.glob(f"{REAL}/masks/left_*.png")):
-    s = stats(cv2.imread(f"{REAL}/{os.path.basename(mpath)}"),
+real_masks = sorted(glob.glob(f"{args.real}/masks/left_*.png"))
+for mpath in real_masks:
+    s = stats(cv2.imread(f"{args.real}/{os.path.basename(mpath)}"),
               cv2.imread(mpath, cv2.IMREAD_GRAYSCALE))
-    if s: real.append(s)
+    if s:
+        real.append(s)
+if not real_masks:
+    sys.exit(f"Brak masek w {args.real}/masks/ - uruchom najpierw annotate_real_probe_masks.py "
+             f"--dir {args.real}")
 
 syn = []
-gt = json.load(open(f"{SYN}/scene_gt.json"))
-for im_id, annos in gt.items():
-    i = int(im_id)
-    img = cv2.imread(f"{SYN}/rgb/{i:06d}.jpg")
+isp_saved = 0
+for syn_dir in args.syn:
+    gt_path = Path(syn_dir) / "scene_gt.json"
+    if not gt_path.exists():
+        print(f"UWAGA: pomijam {syn_dir} (brak scene_gt.json)")
+        continue
+    gt = json.loads(gt_path.read_text())
+    for im_id, annos in gt.items():
+        i = int(im_id)
+        img = cv2.imread(f"{syn_dir}/rgb/{i:06d}.jpg")
+        if img is None:
+            continue
+        if args.isp:
+            img = isp_simulation.apply(img, rng)
+            if isp_saved < 3:
+                cv2.imwrite(str(OUT / f"isp_example_{isp_saved}.jpg"), img)
+                isp_saved += 1
+        for k, a in enumerate(annos):
+            if a["obj_id"] == 1:
+                s = stats(img, cv2.imread(f"{syn_dir}/mask_visib/{i:06d}_{k:06d}.png",
+                                          cv2.IMREAD_GRAYSCALE))
+                if s:
+                    syn.append(s)
 
-    if USE_ISP:
-        img = isp_simulation.apply(img, rng)
-        if i < 3:
-            cv2.imwrite(str(OUT / f"isp_example_{i}.jpg"), img)
+if not real or not syn:
+    sys.exit(f"Za malo danych do porownania (real={len(real)}, synth={len(syn)})")
 
-    for k, a in enumerate(annos):
-        if a["obj_id"] == 1:
-            s = stats(img, cv2.imread(f"{SYN}/mask_visib/{i:06d}_{k:06d}.png",
-                                      cv2.IMREAD_GRAYSCALE))
-            if s: syn.append(s)
-
-print(f"Kolkow: prawdziwych {len(real)}, syntetycznych {len(syn)}\n")
+print(f"Sond: prawdziwych {len(real)}, syntetycznych {len(syn)}\n")
 print(f"{'cecha':12s} | {'prawdziwe 10%/50%/90%':>24s} | {'syntetyczne 10%/50%/90%':>24s} | pokrycie")
 for key in real[0]:
     r = np.array([s[key] for s in real])

@@ -1,9 +1,20 @@
-import cv2, glob, os, numpy as np
+import argparse
+import cv2
+import glob
+import os
+
+import numpy as np
 from ultralytics import SAM
 
-D = "/mnt/dane/synth_data/real_test"
+ap = argparse.ArgumentParser()
+ap.add_argument("--dir", default="/mnt/dane/synth_data/real_test",
+                help="Katalog z left_*.png; maski zapisywane do <dir>/masks/")
+ap.add_argument("--sam", default="/mnt/dane/synth_data/sam2.1_b.pt")
+args = ap.parse_args()
+
+D = args.dir
 os.makedirs(f"{D}/masks", exist_ok=True)
-sam = SAM("/mnt/dane/synth_data/sam2.1_b.pt")
+sam = SAM(args.sam)
 
 for path in sorted(glob.glob(f"{D}/left_*.png")):
     name = os.path.basename(path)
@@ -13,11 +24,11 @@ for path in sorted(glob.glob(f"{D}/left_*.png")):
     img = cv2.imread(path)
 
     while True:
-        x, y, w, h = cv2.selectROI("Zaznacz kolek: ENTER = ok, c = brak kolka",
+        x, y, w, h = cv2.selectROI("Zaznacz sonde: ENTER = ok, c = brak sondy",
                                    img, showCrosshair=False)
         if w == 0 or h == 0:
             open(out + ".none", "w").close()
-            print(name, "- brak kolka")
+            print(name, "- brak sondy")
             break
 
         r = sam(img, bboxes=[[x, y, x + w, y + h]], verbose=False)[0]
