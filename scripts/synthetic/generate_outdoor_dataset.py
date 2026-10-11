@@ -28,6 +28,12 @@ parser.add_argument("--preview", action="store_true",
 parser.add_argument("--seed", type=int, default=None)
 parser.add_argument("--scene-type", choices=["random", "ground", "held", "decoy"], default="random",
                     help="Wymus typ sceny: ground (na ziemi), held (w chwytaku), decoy (bez sondy)")
+parser.add_argument("--min-visib", type=float, default=0.15,
+                    help="Odrzucaj (i probuj ponownie) ujecia sondy widoczne w mniej niz tylu "
+                         "(0 = wylacz). Nie dotyczy scen typu decoy, gdzie brak sondy jest zamierzony.")
+parser.add_argument("--visib-retries", type=int, default=2,
+                    help="Ile razy douzupelnic brakujace ujecia nowymi kadrami, zanim scena zostanie "
+                         "zaakceptowana z mniejsza liczba widokow")
 args = parser.parse_args()
 
 rng = np.random.default_rng(args.seed)
@@ -117,23 +123,32 @@ def make_probe_material():
     links.new(is_up.outputs["Value"], face_m.inputs[0])
     links.new(is_top.outputs["Value"], face_m.inputs[1])
     wave = nodes.new("ShaderNodeTexWave"); wave.name = "infill"
-    wave.inputs["Scale"].default_value = 2200
+    wave.inputs["Scale"].default_value = 700
     links.new(tc.outputs["Object"], wave.inputs["Vector"])
     face_col = nodes.new("ShaderNodeMixRGB"); face_col.blend_type = "MULTIPLY"
-    face_col.inputs["Fac"].default_value = 0.15
+    face_col.inputs["Fac"].default_value = 0.18
     links.new(face.outputs["Color"], face_col.inputs["Color1"])
     links.new(wave.outputs["Color"], face_col.inputs["Color2"])
-    col = nodes.new("ShaderNodeMixRGB")
-    links.new(face_m.outputs["Value"], col.inputs["Fac"])
-    links.new(dirt.outputs["Color"], col.inputs["Color1"])
-    links.new(face_col.outputs["Color"], col.inputs["Color2"])
-    links.new(col.outputs["Color"], bsdf.inputs["Base Color"])
 
     mul = nodes.new("ShaderNodeMath"); mul.operation = "MULTIPLY"
-    mul.inputs[1].default_value = 2 * np.pi / 0.0002
+    mul.inputs[1].default_value = 2 * np.pi / 0.0015
     links.new(sep.outputs["Z"], mul.inputs[0])
     sin = nodes.new("ShaderNodeMath"); sin.operation = "SINE"
     links.new(mul.outputs["Value"], sin.inputs[0])
+    sin_col = nodes.new("ShaderNodeMapRange"); sin_col.name = "layers_range"
+    sin_col.inputs["From Min"].default_value, sin_col.inputs["From Max"].default_value = -1.0, 1.0
+    links.new(sin.outputs["Value"], sin_col.inputs["Value"])
+    layer_col = nodes.new("ShaderNodeMixRGB"); layer_col.name = "layer_col"; layer_col.blend_type = "MULTIPLY"
+    layer_col.inputs["Fac"].default_value = 0.2
+    links.new(dirt.outputs["Color"], layer_col.inputs["Color1"])
+    links.new(sin_col.outputs["Result"], layer_col.inputs["Color2"])
+
+    col = nodes.new("ShaderNodeMixRGB")
+    links.new(face_m.outputs["Value"], col.inputs["Fac"])
+    links.new(layer_col.outputs["Color"], col.inputs["Color1"])
+    links.new(face_col.outputs["Color"], col.inputs["Color2"])
+    links.new(col.outputs["Color"], bsdf.inputs["Base Color"])
+
     h = nodes.new("ShaderNodeMath")
     links.new(sin.outputs["Value"], h.inputs[0])
     links.new(wave.outputs["Fac"], h.inputs[1])
@@ -870,6 +885,7 @@ def fix_visibility(out_dir, segmaps):
     for chunk in sorted(root.iterdir()):
         info = json.loads((chunk / "scene_gt_info.json").read_text())
         frames += [(chunk, int(k)) for k in sorted(info, key=int)]
+    results = []
     for (chunk, im_id), seg in zip(frames[-len(segmaps):], segmaps):
         info_path = chunk / "scene_gt_info.json"
         info = json.loads(info_path.read_text())
@@ -894,6 +910,71 @@ def fix_visibility(out_dir, segmaps):
             g["bbox_visib"] = [-1, -1, -1, -1]
         info_path.write_text(json.dumps(info, indent=2))
         print(f"  [widocznosc] klatka {im_id}: {g['visib_fract']:.2f}")
+        results.append((chunk, im_id, g["visib_fract"]))
+    return results
+
+
+def drop_frames(entries):
+    import shutil
+    by_chunk = {}
+    for chunk, im_id, _ in entries:
+        by_chunk.setdefault(chunk, []).append(im_id)
+    for chunk, ids in by_chunk.items():
+        ids = set(ids)
+        gt_path = chunk / "scene_gt.json"
+        gt = json.loads(gt_path.read_text())
+        if set(gt.keys()) <= {str(i) for i in ids}:
+            shutil.rmtree(chunk)
+            continue
+        for name in ("scene_gt.json", "scene_gt_info.json", "scene_camera.json"):
+            p = chunk / name
+            d = json.loads(p.read_text())
+            for i in ids:
+                d.pop(str(i), None)
+            p.write_text(json.dumps(d, indent=2))
+        coco_path = chunk / "scene_gt_coco.json"
+        coco = json.loads(coco_path.read_text())
+        coco["images"] = [im for im in coco["images"] if im["id"] not in ids]
+        coco["annotations"] = [a for a in coco["annotations"] if a["image_id"] not in ids]
+        coco_path.write_text(json.dumps(coco, indent=2))
+        for i in ids:
+            (chunk / "rgb" / f"{i:06d}.jpg").unlink(missing_ok=True)
+            (chunk / "depth" / f"{i:06d}.png").unlink(missing_ok=True)
+            (chunk / "mask" / f"{i:06d}_000000.png").unlink(missing_ok=True)
+            (chunk / "mask_visib" / f"{i:06d}_000000.png").unlink(missing_ok=True)
+        renumber_chunk(chunk)
+    print(f"  [widocznosc] odrzucono {sum(len(v) for v in by_chunk.values())} klatek ponizej progu "
+          f"--min-visib={args.min_visib}")
+
+
+def renumber_chunk(chunk):
+    gt_path = chunk / "scene_gt.json"
+    gt = json.loads(gt_path.read_text())
+    old_ids = sorted(gt, key=int)
+    mapping = {old: new for new, old in enumerate(old_ids)}
+    if all(int(old) == new for old, new in mapping.items()):
+        return
+    for name in ("scene_gt.json", "scene_gt_info.json", "scene_camera.json"):
+        p = chunk / name
+        d = json.loads(p.read_text())
+        p.write_text(json.dumps({str(mapping[k]): v for k, v in d.items()}, indent=2))
+    coco_path = chunk / "scene_gt_coco.json"
+    coco = json.loads(coco_path.read_text())
+    for im in coco["images"]:
+        im["id"] = mapping[str(im["id"])]
+        im["file_name"] = f"rgb/{im['id']:06d}.jpg"
+    for a in coco["annotations"]:
+        a["image_id"] = mapping[str(a["image_id"])]
+    coco_path.write_text(json.dumps(coco, indent=2))
+    for old in old_ids:
+        i_old, i_new = int(old), mapping[old]
+        if i_old == i_new:
+            continue
+        for sub, pat in (("rgb", "{:06d}.jpg"), ("depth", "{:06d}.png"),
+                         ("mask", "{:06d}_000000.png"), ("mask_visib", "{:06d}_000000.png")):
+            src = chunk / sub / pat.format(i_old)
+            if src.exists():
+                src.rename(chunk / sub / pat.format(i_new))
 
 
 SCENE_TYPES, SCENE_P = ["ground", "held", "decoy"], [0.55, 0.35, 0.10]
@@ -902,30 +983,11 @@ HELD_PHASES, HELD_PHASE_P = ["pull", "lift", "carry"], [0.35, 0.35, 0.3]
 MOODS, MOOD_P = ["overcast", "evening", "sunny", "night"], [0.45, 0.15, 0.30, 0.10]
 HIDDEN = trans4(0, 0, -20.0)
 
-for scene in range(args.scenes):
-    bproc.utility.reset_keyframes()
-    kind = GROUND_TYPES[rng.choice(len(GROUND_TYPES), p=GROUND_P)]
-    sub = rng.choice(["curb", "beam", "manhole", "indoor"]) if kind == "special" else None
-    soft = kind in ("lawn", "tall_grass", "mulch", "soil", "gravel") or sub in ("curb", "beam")
-    scene_type = SCENE_TYPES[rng.choice(3, p=SCENE_P)] if args.scene_type == "random" else args.scene_type
-    configure_ground(kind)
-    randomize_probe_material()
-    randomize_rig_materials()
-    if scene_type == "ground":
-        state, probe_M, axis_pts = place_probe(can_embed=soft)
-    else:
-        state, probe_M, axis_pts = "hidden", HIDDEN, None
-        probe.set_local2world_mat(HIDDEN)
-    n_decoys = rng.integers(3, 7) if scene_type == "decoy" else rng.integers(1, 6) if rng.random() < 0.85 else 0
-    temp, decoy_axes = add_scene_extras(kind, sub, state, probe_M, n_decoys)
-    mood = "indoor" if sub == "indoor" else MOODS[rng.choice(len(MOODS), p=MOOD_P)]
-    set_lighting(mood)
-    print(f"[scena {scene}] typ={scene_type} podloze={kind}{'/' + sub if sub else ''} "
-          f"sonda={state if scene_type == 'ground' else ('w chwytaku' if scene_type == 'held' else 'brak')} "
-          f"swiatlo={mood} przynety={n_decoys}")
 
+def render_scene_views(target_n, scene_type, soft, state, probe_M, axis_pts, decoy_axes):
+    bproc.utility.reset_keyframes()
     n, tries, phases = 0, 0, []
-    while n < args.views and tries < 3000:
+    while n < target_n and tries < 3000:
         tries += 1
         if scene_type == "ground":
             phase = GROUND_PHASES[rng.choice(3, p=GROUND_PHASE_P)]
@@ -955,11 +1017,7 @@ for scene in range(args.scenes):
             n += 1
     print(f"  ujecia: {phases}")
     if n == 0:
-        print("  brak poprawnych ujec - pomijam scene")
-        for o in temp:
-            o.delete()
-        continue
-
+        return []
     from blenderproc.python.utility.BlenderUtility import get_all_blender_mesh_objects
     for index, obj in enumerate(get_all_blender_mesh_objects()):
         obj.pass_index = index + 1
@@ -968,9 +1026,57 @@ for scene in range(args.scenes):
                            depths=data["depth"], colors=data["colors"],
                            color_file_format="JPEG", depth_scale=0.1,
                            append_to_existing_output=True, calc_mask_info_coco=True)
-    fix_visibility(args.out, data["category_id_segmaps"])
+    return fix_visibility(args.out, data["category_id_segmaps"])
+
+
+to_drop = []
+
+for scene in range(args.scenes):
+    bproc.utility.reset_keyframes()
+    kind = GROUND_TYPES[rng.choice(len(GROUND_TYPES), p=GROUND_P)]
+    sub = rng.choice(["curb", "beam", "manhole", "indoor"]) if kind == "special" else None
+    soft = kind in ("lawn", "tall_grass", "mulch", "soil", "gravel") or sub in ("curb", "beam")
+    scene_type = SCENE_TYPES[rng.choice(3, p=SCENE_P)] if args.scene_type == "random" else args.scene_type
+    configure_ground(kind)
+    randomize_probe_material()
+    randomize_rig_materials()
+    if scene_type == "ground":
+        state, probe_M, axis_pts = place_probe(can_embed=soft)
+    else:
+        state, probe_M, axis_pts = "hidden", HIDDEN, None
+        probe.set_local2world_mat(HIDDEN)
+    n_decoys = rng.integers(3, 7) if scene_type == "decoy" else rng.integers(1, 6) if rng.random() < 0.85 else 0
+    temp, decoy_axes = add_scene_extras(kind, sub, state, probe_M, n_decoys)
+    mood = "indoor" if sub == "indoor" else MOODS[rng.choice(len(MOODS), p=MOOD_P)]
+    set_lighting(mood)
+    print(f"[scena {scene}] typ={scene_type} podloze={kind}{'/' + sub if sub else ''} "
+          f"sonda={state if scene_type == 'ground' else ('w chwytaku' if scene_type == 'held' else 'brak')} "
+          f"swiatlo={mood} przynety={n_decoys}")
+
+    results = render_scene_views(args.views, scene_type, soft, state, probe_M, axis_pts, decoy_axes)
+    if not results:
+        print("  brak poprawnych ujec - pomijam scene")
+        for o in temp:
+            o.delete()
+        continue
+
+    if scene_type != "decoy" and args.min_visib > 0:
+        kept = [e for e in results if e[2] >= args.min_visib]
+        attempt = 0
+        while len(kept) < args.views and attempt < args.visib_retries:
+            attempt += 1
+            shortfall = args.views - len(kept)
+            print(f"  [widocznosc] {len(results) - len(kept)} klatek ponizej progu {args.min_visib} "
+                  f"- dobieram {shortfall} nowych ujec (proba {attempt}/{args.visib_retries})")
+            results += render_scene_views(shortfall, scene_type, soft, state, probe_M, axis_pts, decoy_axes)
+            kept = [e for e in results if e[2] >= args.min_visib]
+        to_drop += [e for e in results if e[2] < args.min_visib]
+
     for o in temp:
         o.delete()
     for img in list(bpy.data.images):
         if img.users == 0:
             bpy.data.images.remove(img)
+
+if to_drop:
+    drop_frames(to_drop)
